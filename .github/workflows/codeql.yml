@@ -29,15 +29,12 @@ jobs:
                        /usr/share/swift
           df -h /
 
-      - uses: github/codeql-action/init@v4
-        with:
-          languages: cpp
-          build-mode: manual
-
-      # CodeQL intercepts the compile commands in this step. Only the core
-      # library is built: examples/tests/benchmarks add nothing to security
-      # coverage and roughly double build time and disk usage.
-      - name: Build
+      # Pre-build BoringSSL (third/boringssl) before initializing CodeQL so its
+      # compilation is not traced into the CodeQL database. For C/C++, CodeQL's
+      # paths-ignore has no effect in manual build mode; pre-building excludes
+      # third-party code cleanly (avoiding alerts from BoringSSL's legacy cipher
+      # implementations such as DES/RC2/RC4/PEM) and cuts analysis time/disk use.
+      - name: Configure and pre-build third-party dependencies
         run: |
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
@@ -47,7 +44,19 @@ jobs:
             -DENABLE_CC_SIMULATOR=OFF \
             -DENABLE_INTEGRATION=OFF \
             -DENABLE_PERF_TESTS=OFF
-          cmake --build build -j2
+          cmake --build build --target crypto ssl -j2
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: cpp
+          build-mode: manual
+
+      # CodeQL intercepts only the compile commands in this step. BoringSSL is
+      # already up to date, so only QuicX's own core libraries (quicx, http3)
+      # are compiled and analyzed.
+      - name: Build
+        run: |
+          cmake --build build --target quicx http3 -j2
 
       - uses: github/codeql-action/analyze@v4
         with:
